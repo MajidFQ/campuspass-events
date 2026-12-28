@@ -1,0 +1,2 @@
+{"level":30,"time":1798468455175,"correlationId":"exam-FA23-BCS-045","method":"GET","path":"/api/health","msg":"Checking event catalogue"}
+{"level":30,"time":1798468455213,"correlationId":"exam-FA23-BCS-045","method":"GET","path":"/api/health","status":200,"dependencies":{"api":"up"},"msg":"Health check complete"}

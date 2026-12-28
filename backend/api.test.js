@@ -73,6 +73,20 @@ test("real auth, atomic seat allocation, ownership and forward-only staff change
   const rows = await request(mine, 200, { token: student });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].id, reservationId);
+
+  // Add a second student only to this disposable database.
+  const db = require("./db");
+  db.prepare(
+    `INSERT INTO users(name,email,password_hash,role)
+    SELECT 'Student Two','student2@cui.edu',password_hash,role FROM users WHERE email='student1@cui.edu'`,
+  ).run();
+  const other = await login("student2");
+  assert.deepEqual(await request(mine, 200, { token: other }), []);
+  await request("/reservations/" + reservationId + "/cancel", 403, {
+    token: other,
+    method: "POST",
+  });
+
   const list = await request("/reservations", 200, { token: staff });
   assert.equal(list[0].status, "pending");
   const change = (status, code, token = staff) =>
