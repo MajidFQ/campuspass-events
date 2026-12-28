@@ -1,4 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { Server } from "node:http";
+import { startApi, stopApi } from "./api";
+
+let api: Server;
+test.beforeAll(async () => {
+  api = await startApi();
+});
+test.afterAll(async () => {
+  if (api) await stopApi(api);
+});
 
 async function login(page: Page, username: string) {
   if (!process.env.EXAM_PASSWORD) throw new Error("Set EXAM_PASSWORD in .env.local");
@@ -7,14 +17,20 @@ async function login(page: Page, username: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-test("public search, pagination, details and custom 404", async ({ page }) => {
+test("guest redirect, search, pagination, details and custom 404", async ({ page }) => {
+  const redirect = await page.request.get("/dashboard", { maxRedirects: 0 });
+  expect(redirect.status()).toBe(307);
+  expect(new URL(redirect.headers().location).pathname).toBe("/login");
   await page.goto("/resources");
+  await expect(page.getByText("Robotics Workshop")).toHaveCount(0);
   await page.getByRole("link", { name: "Next" }).click();
   await expect(page).toHaveURL(/page=2/);
+  await expect(page.getByText("Robotics Workshop")).toBeVisible();
   await page.getByRole("searchbox").fill("robotics");
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByText("Robotics Workshop")).toBeVisible();
-  await expect(page.getByText("Web Development Workshop")).toHaveCount(0);
+  await expect(page).toHaveURL(/resources\?q=robotics$/);
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(1);
   await page.getByText("Robotics Workshop").click();
   await expect(page.getByRole("heading", { name: "Robotics Workshop" })).toBeVisible();
   const missing = await page.goto("/resources/99999999");
@@ -23,13 +39,11 @@ test("public search, pagination, details and custom 404", async ({ page }) => {
   await expect(page.locator("footer")).toContainText("FA23-BCS-045");
 });
 
-test("student reserves seats, sees optimistic rows and rolls back the actual 409", async ({
-  page,
-}) => {
+test("student1 signs in, books seats and rolls back a 409 conflict", async ({ page }) => {
   expect((await page.request.get("/api/bookings/mine")).status()).toBe(401);
-  await page.goto("/resources/1");
-  await page.getByRole("link", { name: "Reserve seats" }).click();
-  await expect(page).toHaveURL(/\/login\?callbackUrl=/);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/login");
   // Interrupt a single network request, then retry against the real server.
   let disconnect!: () => void;
   const loading = new Promise<void>((resolve) => {
@@ -44,7 +58,7 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
     { times: 1 },
   );
   await login(page, "student1");
-  await expect(page).toHaveURL(/\/dashboard\?event=1/);
+  await expect(page).toHaveURL("/dashboard");
   try {
     await expect(page.getByText("Loading reservations…")).toBeVisible();
   } finally {
@@ -52,17 +66,26 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
   }
   await expect(page.getByText(/Couldn’t reach the service/)).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByText("No reservations yet")).toBeVisible();
+  const rows = page.getByRole("list", { name: "Reservations" }).getByRole("listitem");
+  const existing = await page.request.get("/api/bookings/mine");
+  expect(existing.ok()).toBe(true);
+  const before = (await existing.json()).length;
+  if (before === 0) await expect(page.getByText("No reservations yet")).toBeVisible();
+  else await expect(rows).toHaveCount(before);
   const session = await (await page.request.get("/api/auth/session")).json();
   expect(session.user.role).toEqual("student");
   expect(JSON.stringify(session)).not.toContain("accessToken");
+  const event = "Web Development Workshop";
+  await page.getByRole("combobox").selectOption({ label: event });
+  const availability = page.locator("form").getByText(/seats left$/);
+  const available = parseInt(await availability.innerText(), 10);
+  expect(available).toBeGreaterThanOrEqual(2);
   const seats = page.getByRole("spinbutton");
   const submit = page.getByRole("button", { name: "Reserve seats" });
-  const rows = page.getByRole("list", { name: "Reservations" }).getByRole("listitem");
 
-  // Hold the real upstream response until the optimistic UI has been observed.
-  // No status, body or booking is manufactured by the test.
+  // Hold the outgoing POST until the temporary row is visible, then let it reach Express.
   async function reserve(count: number, status: number) {
+    const priorCount = await rows.count();
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
       release = resolve;
@@ -70,9 +93,8 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
     await page.route(
       "**/api/bookings",
       async (route) => {
-        const response = await route.fetch();
         await pending;
-        await route.fulfill({ response });
+        await route.continue();
       },
       { times: 1 },
     );
@@ -80,6 +102,7 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
     const response = page.waitForResponse((res) => res.url().endsWith("/api/bookings"));
     await submit.click();
     try {
+      await expect(rows).toHaveCount(priorCount + 1);
       await expect(rows.first()).toContainText("Saving…");
       await expect(rows.first()).toContainText(count + " seats");
     } finally {
@@ -92,17 +115,19 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
   }
 
   const created = await reserve(2, 201);
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("Reservation #" + created.reservationId);
-  await expect(rows.first()).toContainText("Web Development Workshop");
-  await expect(page.getByText("28 of 30 seats left")).toBeVisible();
-  const conflict = await reserve(29, 409);
+  const saved = rows.filter({
+    has: page.getByText("Reservation #" + created.reservationId, { exact: true }),
+  });
+  await expect(rows).toHaveCount(before + 1);
+  await expect(saved).toContainText(event);
+  await expect(availability).toHaveText(new RegExp("^" + (available - 2) + " of "));
+  const conflict = await reserve(available - 1, 409);
   expect(conflict.error).toBe("No seats left");
   await expect(page.locator("form").getByText(conflict.error, { exact: true })).toBeVisible();
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("2 seats");
+  await expect(rows).toHaveCount(before + 1);
+  await expect(saved).toContainText("2 seats");
   await page.reload();
-  await expect(rows.first()).toContainText("Reservation #" + created.reservationId);
+  await expect(saved).toContainText(event);
 
   expect(
     (await page.request.post("/api/bookings", { data: { event_id: 1, seats: 0 } })).status(),
@@ -110,7 +135,7 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
   expect((await page.request.get("/api/staff/reservations")).status()).toBe(403);
   expect(
     (
-      await page.request.patch("/api/staff/reservations/1/status", {
+      await page.request.patch("/api/staff/reservations/" + created.reservationId + "/status", {
         data: { status: "confirmed" },
       })
     ).status(),
@@ -119,12 +144,16 @@ test("student reserves seats, sees optimistic rows and rolls back the actual 409
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
-test("staff confirm and complete a real reservation but cannot move it backwards", async ({
-  page,
-}) => {
-  await page.goto("/dashboard?event=2");
+test("staff can only move a reservation forward", async ({ page }) => {
+  await page.goto("/resources/2");
+  await page.getByRole("link", { name: "Reserve seats" }).click();
+  await expect(page).toHaveURL(/\/login\?callbackUrl=/);
   await login(page, "student1");
+  const create = page.waitForResponse(res => res.url().endsWith("/api/bookings"));
   await page.getByRole("button", { name: "Reserve seats" }).click();
+  const created = await create;
+  expect(created.status()).toBe(201);
+  const { reservationId } = await created.json();
   await expect(page.getByText("Reservation created.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/");
@@ -132,11 +161,13 @@ test("staff confirm and complete a real reservation but cannot move it backwards
   await expect(page).toHaveURL(/\/login\?callbackUrl=/);
   await login(page, "staff1");
   await expect(page).toHaveURL("/staff");
-  const row = page.getByRole("listitem").filter({ hasText: "AI in Everyday Life" }).first();
+  const row = page.getByRole("listitem").filter({
+    has: page.getByText(new RegExp("Reservation #" + reservationId + "$")),
+  });
+  await expect(row).toContainText("AI in Everyday Life");
   await row.getByRole("button", { name: "Confirm" }).click();
   await expect(row.getByText("confirmed", { exact: true })).toBeVisible();
-  const id = (await row.innerText()).match(/Reservation #(\d+)/)?.[1];
-  const backwards = await page.request.patch("/api/staff/reservations/" + id + "/status", {
+  const backwards = await page.request.patch("/api/staff/reservations/" + reservationId + "/status", {
     data: { status: "pending" },
   });
   expect(backwards.status()).toBe(422);
