@@ -1,9 +1,7 @@
 const Database = require("better-sqlite3");
 const bcrypt = require("bcryptjs");
 const path = require("path");
-const db = new Database(
-  process.env.DATABASE_PATH || path.join(__dirname, "campus.db"),
-);
+const db = new Database(process.env.DATABASE_PATH || path.join(__dirname, "campus.db"));
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 db.exec(`
@@ -13,23 +11,15 @@ CREATE TABLE IF NOT EXISTS reservations(id INTEGER PRIMARY KEY, user_id INTEGER 
 `);
 
 // Do not replace existing accounts or reseed reservations on restart.
-const addUser = db.prepare(
-  "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)",
-);
+const addUser = db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)");
 for (const [name, role] of [
   ["Student One", "student"],
   ["Staff One", "staff"],
 ]) {
   const email = role + "1@cui.edu";
   if (!db.prepare("SELECT id FROM users WHERE email=?").get(email)) {
-    if (!process.env.EXAM_PASSWORD)
-      throw new Error("Set EXAM_PASSWORD for the first API start.");
-    addUser.run(
-      name,
-      email,
-      bcrypt.hashSync(process.env.EXAM_PASSWORD, 10),
-      role,
-    );
+    if (!process.env.EXAM_PASSWORD) throw new Error("Set EXAM_PASSWORD for the first API start.");
+    addUser.run(name, email, bcrypt.hashSync(process.env.EXAM_PASSWORD, 10), role);
   }
 }
 
@@ -95,17 +85,8 @@ if (!db.prepare("SELECT COUNT(*) n FROM events").get().n) {
     ],
   ];
   events.forEach(([title, description, time, seats], index) => {
-    const date = new Date(Date.now() + (index + 1) * 3 * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    add.run(
-      title,
-      description,
-      date + " " + time,
-      seats,
-      seats,
-      new Date().toISOString(),
-    );
+    const date = new Date(Date.now() + (index + 1) * 3 * 86400000).toISOString().slice(0, 10);
+    add.run(title, description, date + " " + time, seats, seats, new Date().toISOString());
   });
 }
 module.exports = db;

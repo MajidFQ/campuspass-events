@@ -33,15 +33,13 @@ function publish(name, data, target = null) {
       c.res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 function login(req, res, next) {
-  if (!req.session.user)
-    return res.status(401).json({ error: "Please log in." });
+  if (!req.session.user) return res.status(401).json({ error: "Please log in." });
   next();
 }
 
 app.post("/api/auth/login", (req, res) => {
   const user = authenticate(req.body.email, req.body.password);
-  if (!user)
-    return res.status(401).json({ error: "Invalid email or password." });
+  if (!user) return res.status(401).json({ error: "Invalid email or password." });
   req.session.user = user;
   res.json({ user });
 });
@@ -58,15 +56,11 @@ app.get("/api/v1/resources", (req, res) => {
     limit > 100 ||
     typeof (req.query.q ?? "") !== "string"
   ) {
-    return res
-      .status(422)
-      .json({ error: "Enter a positive page and a limit from 1 to 100." });
+    return res.status(422).json({ error: "Enter a positive page and a limit from 1 to 100." });
   }
   const q = (req.query.q || "").trim().toLowerCase();
   const matches = catalog().filter(
-    (e) =>
-      e.title.toLowerCase().includes(q) ||
-      e.description.toLowerCase().includes(q),
+    (e) => e.title.toLowerCase().includes(q) || e.description.toLowerCase().includes(q),
   );
   const total = matches.length;
   res.json({
@@ -80,9 +74,7 @@ app.get("/api/v1/resources/:id", (req, res) => {
   res.json(event);
 });
 
-app.get("/api/auth/me", (req, res) =>
-  res.json({ user: req.session.user || null }),
-);
+app.get("/api/auth/me", (req, res) => res.json({ user: req.session.user || null }));
 app.post("/api/auth/logout", login, (req, res) =>
   req.session.destroy(() => res.json({ message: "Logged out." })),
 );
@@ -92,21 +84,12 @@ app.post("/api/events", roles("staff", "admin"), (req, res) => {
   const { title, description = "", event_date } = req.body,
     seats = Number(req.body.total_seats);
   if (!title || !event_date || !Number.isInteger(seats) || seats < 1)
-    return res
-      .status(400)
-      .json({ error: "Enter title, date and valid seat capacity." });
+    return res.status(400).json({ error: "Enter title, date and valid seat capacity." });
   const r = db
     .prepare(
       "INSERT INTO events(title,description,event_date,total_seats,available_seats,created_at) VALUES(?,?,?,?,?,?)",
     )
-    .run(
-      title.trim(),
-      description.trim(),
-      event_date,
-      seats,
-      seats,
-      new Date().toISOString(),
-    );
+    .run(title.trim(), description.trim(), event_date, seats, seats, new Date().toISOString());
   clearCache();
   publish("seats:changed", {
     eventId: r.lastInsertRowid,
@@ -121,15 +104,8 @@ app.put("/api/events/:id", roles("staff", "admin"), (req, res) => {
   const { title, description = "", event_date } = req.body,
     seats = Number(req.body.total_seats),
     booked = e.total_seats - e.available_seats;
-  if (
-    !title ||
-    !event_date ||
-    !Number.isInteger(seats) ||
-    seats < Math.max(1, booked)
-  )
-    return res
-      .status(400)
-      .json({ error: `Capacity must be at least ${booked} reserved seats.` });
+  if (!title || !event_date || !Number.isInteger(seats) || seats < Math.max(1, booked))
+    return res.status(400).json({ error: `Capacity must be at least ${booked} reserved seats.` });
   const available = seats - booked;
   db.prepare(
     "UPDATE events SET title=?,description=?,event_date=?,total_seats=?,available_seats=? WHERE id=?",
@@ -162,77 +138,61 @@ app.delete("/api/events/:id", roles("staff", "admin"), (req, res) => {
 });
 
 // Booking transaction ensures the seat count cannot be oversold.
-app.post(
-  ["/api/reservations", "/api/v1/bookings"],
-  roles("student"),
-  (req, res) => {
-    const eventId = Number(req.body.event_id),
-      seats = Number(req.body.seats);
-    const versioned = req.path.startsWith("/api/v1/");
-    if (
-      (versioned &&
-        (typeof req.body.event_id !== "number" ||
-          typeof req.body.seats !== "number")) ||
-      !Number.isSafeInteger(eventId) ||
-      eventId < 1 ||
-      !Number.isSafeInteger(seats) ||
-      seats < 1
-    )
-      return res
-        .status(versioned ? 422 : 400)
-        .json({ error: "Invalid event or seat count." });
-    try {
-      const result = db.transaction(() => {
-        const e = db.prepare("SELECT * FROM events WHERE id=?").get(eventId);
-        if (!e) {
-          const x = new Error("Event not found.");
-          x.status = 404;
-          throw x;
-        }
-        if (e.available_seats < seats) {
-          const x = new Error("No seats left");
-          x.status = 409;
-          throw x;
-        }
-        db.prepare(
-          "UPDATE events SET available_seats=available_seats-? WHERE id=?",
-        ).run(seats, eventId);
-        const r = db
-          .prepare(
-            "INSERT INTO reservations(user_id,event_id,seats,status,created_at) VALUES(?,?,?,'pending',?)",
-          )
-          .run(req.user.id, eventId, seats, new Date().toISOString());
-        return { id: r.lastInsertRowid, available: e.available_seats - seats };
-      })();
-      clearCache();
-      publish("seats:changed", { eventId, availableSeats: result.available });
-      publish(
-        "reservation:updated",
-        { reservationId: result.id, status: "pending" },
-        req.user.id,
+app.post(["/api/reservations", "/api/v1/bookings"], roles("student"), (req, res) => {
+  const eventId = Number(req.body.event_id),
+    seats = Number(req.body.seats);
+  const versioned = req.path.startsWith("/api/v1/");
+  if (
+    (versioned && (typeof req.body.event_id !== "number" || typeof req.body.seats !== "number")) ||
+    !Number.isSafeInteger(eventId) ||
+    eventId < 1 ||
+    !Number.isSafeInteger(seats) ||
+    seats < 1
+  )
+    return res.status(versioned ? 422 : 400).json({ error: "Invalid event or seat count." });
+  try {
+    const result = db.transaction(() => {
+      const e = db.prepare("SELECT * FROM events WHERE id=?").get(eventId);
+      if (!e) {
+        const x = new Error("Event not found.");
+        x.status = 404;
+        throw x;
+      }
+      if (e.available_seats < seats) {
+        const x = new Error("No seats left");
+        x.status = 409;
+        throw x;
+      }
+      db.prepare("UPDATE events SET available_seats=available_seats-? WHERE id=?").run(
+        seats,
+        eventId,
       );
-      res.status(201).json({
-        message: "Reservation created. Waiting for staff approval.",
-        reservationId: result.id,
-      });
-    } catch (e) {
-      res
-        .status(e.status || 500)
-        .json({ error: e.message || "Booking failed." });
-    }
-  },
-);
-app.get(
-  ["/api/reservations/mine", "/api/v1/bookings/mine"],
-  roles("student"),
-  (req, res) =>
-    res.json(
-      db
+      const r = db
         .prepare(
-          "SELECT r.*,e.title event_title,e.event_date FROM reservations r JOIN events e ON e.id=r.event_id WHERE r.user_id=? ORDER BY r.created_at DESC",
+          "INSERT INTO reservations(user_id,event_id,seats,status,created_at) VALUES(?,?,?,'pending',?)",
         )
-        .all(req.user.id),
-    ),
+        .run(req.user.id, eventId, seats, new Date().toISOString());
+      return { id: r.lastInsertRowid, available: e.available_seats - seats };
+    })();
+    clearCache();
+    publish("seats:changed", { eventId, availableSeats: result.available });
+    publish("reservation:updated", { reservationId: result.id, status: "pending" }, req.user.id);
+    res.status(201).json({
+      message: "Reservation created. Waiting for staff approval.",
+      reservationId: result.id,
+    });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || "Booking failed." });
+  }
+});
+app.get(["/api/reservations/mine", "/api/v1/bookings/mine"], roles("student"), (req, res) =>
+  res.json(
+    db
+      .prepare(
+        "SELECT r.*,e.title event_title,e.event_date FROM reservations r JOIN events e ON e.id=r.event_id WHERE r.user_id=? ORDER BY r.created_at DESC",
+      )
+      .all(req.user.id),
+  ),
 );
 app.get("/api/reservations", roles("staff", "admin"), (req, res) => {
   const id = req.query.event_id ? Number(req.query.event_id) : null;
@@ -253,38 +213,27 @@ function cancel(id, user, res) {
   const r = db.prepare("SELECT * FROM reservations WHERE id=?").get(id);
   if (!r) return res.status(404).json({ error: "Reservation not found." });
   if (user.role === "student" && r.user_id !== user.id)
-    return res
-      .status(403)
-      .json({ error: "You can only cancel your own reservations." });
+    return res.status(403).json({ error: "You can only cancel your own reservations." });
   if (!["pending", "confirmed"].includes(r.status))
     return res.status(400).json({
       error: "Only pending or confirmed reservations can be cancelled.",
     });
   db.transaction(() => {
     db.prepare("UPDATE reservations SET status='cancelled' WHERE id=?").run(id);
-    db.prepare(
-      "UPDATE events SET available_seats=available_seats+? WHERE id=?",
-    ).run(r.seats, r.event_id);
+    db.prepare("UPDATE events SET available_seats=available_seats+? WHERE id=?").run(
+      r.seats,
+      r.event_id,
+    );
   })();
   clearCache();
   publish("seats:changed", { eventId: r.event_id });
-  publish(
-    "reservation:updated",
-    { reservationId: id, status: "cancelled" },
-    r.user_id,
-  );
+  publish("reservation:updated", { reservationId: id, status: "cancelled" }, r.user_id);
   res.json({ message: "Reservation cancelled and seats released." });
 }
-app.post(
-  "/api/reservations/:id/cancel",
-  roles("student", "staff", "admin"),
-  (req, res) => cancel(+req.params.id, req.user, res),
+app.post("/api/reservations/:id/cancel", roles("student", "staff", "admin"), (req, res) =>
+  cancel(+req.params.id, req.user, res),
 );
-app.patch(
-  "/api/reservations/:id/status",
-  roles("staff", "admin"),
-  updateStatus,
-);
+app.patch("/api/reservations/:id/status", roles("staff", "admin"), updateStatus);
 app.patch("/api/v1/bookings/:id/status", roles("staff"), updateStatus);
 function updateStatus(req, res) {
   const id = +req.params.id,
@@ -303,9 +252,10 @@ function updateStatus(req, res) {
       .json({ error: "That status transition is not allowed." });
   db.transaction(() => {
     if (status === "cancelled")
-      db.prepare(
-        "UPDATE events SET available_seats=available_seats+? WHERE id=?",
-      ).run(r.seats, r.event_id);
+      db.prepare("UPDATE events SET available_seats=available_seats+? WHERE id=?").run(
+        r.seats,
+        r.event_id,
+      );
     db.prepare("UPDATE reservations SET status=? WHERE id=?").run(status, id);
   })();
   if (status === "cancelled") {
@@ -333,7 +283,5 @@ app.get("/api/stream", login, (req, res) => {
   });
 });
 if (require.main === module)
-  app.listen(PORT, () =>
-    console.log("Campus events API listening on port " + PORT),
-  );
+  app.listen(PORT, () => console.log("Campus events API listening on port " + PORT));
 module.exports = app;

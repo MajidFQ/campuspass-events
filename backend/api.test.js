@@ -41,10 +41,7 @@ async function login(username) {
 }
 
 test("public catalogue, filtered counts, pagination and unknown IDs", async () => {
-  const { data, meta } = await request(
-    "/v1/resources?q=workshop&page=2&limit=2",
-    200,
-  );
+  const { data, meta } = await request("/v1/resources?q=workshop&page=2&limit=2", 200);
   assert.deepEqual(meta, { page: 2, limit: 2, total: 3, totalPages: 2 });
   assert.equal(data.length, 1);
   assert.match(data[0].title, /Workshop/);
