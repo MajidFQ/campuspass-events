@@ -1,2 +1,47 @@
-{"level":30,"time":1798468455175,"correlationId":"exam-FA23-BCS-045","method":"GET","path":"/api/health","msg":"Checking event catalogue"}
-{"level":30,"time":1798468455213,"correlationId":"exam-FA23-BCS-045","method":"GET","path":"/api/health","status":200,"dependencies":{"api":"up"},"msg":"Health check complete"}
+curl -H "x-correlation-id: exam-FA23-BCS-045" --include --silent --show-error --max-time 8 http://localhost:3207/api/health
+HTTP/1.1 200 OK
+x-correlation-id: exam-FA23-BCS-045
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch
+cache-control: no-store
+content-type: application/json
+Date: Mon, 28 Dec 2026 16:59:10 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+
+{"status":"ok","uptime":5.749900531,"timestamp":"2026-12-28T16:59:10.705Z","dependencies":{"api":"up"}}
+
+{"level":30,"time":1798477150653,"correlationId":"exam-FA23-BCS-045","method":"GET","path":"/api/health","msg":"Checking event catalogue"}
+{"level":30,"time":1798477150704,"correlationId":"exam-FA23-BCS-045","method":"GET","path":"/api/health","status":200,"dependencies":{"api":"up"},"durationMs":52,"msg":"Health check complete"}
+
+curl --include --silent --show-error --max-time 8 http://localhost:3207/api/health
+HTTP/1.1 200 OK
+x-correlation-id: c1c421cb-843b-4cbf-85a3-93d37675a43e
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch
+cache-control: no-store
+content-type: application/json
+Date: Mon, 28 Dec 2026 16:59:10 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+
+{"status":"ok","uptime":5.880868758,"timestamp":"2026-12-28T16:59:10.836Z","dependencies":{"api":"up"}}
+
+{"level":30,"time":1798477150826,"correlationId":"c1c421cb-843b-4cbf-85a3-93d37675a43e","method":"GET","path":"/api/health","msg":"Checking event catalogue"}
+{"level":30,"time":1798477150835,"correlationId":"c1c421cb-843b-4cbf-85a3-93d37675a43e","method":"GET","path":"/api/health","status":200,"dependencies":{"api":"up"},"durationMs":9,"msg":"Health check complete"}
+
+curl --include --silent --show-error --max-time 8 http://localhost:3207/api/health
+HTTP/1.1 503 Service Unavailable
+x-correlation-id: b265af82-3520-490e-b996-a2afc701040b
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch
+cache-control: no-store
+content-type: application/json
+Date: Mon, 28 Dec 2026 16:59:10 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+
+{"status":"unhealthy","uptime":5.982136379,"timestamp":"2026-12-28T16:59:10.937Z","dependencies":{"api":"down"}}
+
+{"level":30,"time":1798477150929,"correlationId":"b265af82-3520-490e-b996-a2afc701040b","method":"GET","path":"/api/health","msg":"Checking event catalogue"}
+{"level":40,"time":1798477150936,"correlationId":"b265af82-3520-490e-b996-a2afc701040b","method":"GET","path":"/api/health","status":503,"dependencies":{"api":"down"},"durationMs":8,"msg":"Health check complete"}

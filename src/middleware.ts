@@ -1,11 +1,12 @@
 import { getToken } from "next-auth/jwt";
 import { type NextRequest, NextResponse } from "next/server";
+import { correlationHeader, correlationId } from "@/lib/correlation";
 
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const headers = new Headers(request.headers);
-  const id = headers.get("x-correlation-id") || crypto.randomUUID();
-  headers.set("x-correlation-id", id);
+  const id = correlationId(headers);
+  headers.set(correlationHeader, id);
   let response = NextResponse.next({ request: { headers } });
 
   const staff = pathname === "/staff" || pathname.startsWith("/staff/");
@@ -21,7 +22,7 @@ export async function middleware(request: NextRequest) {
       response = NextResponse.redirect(new URL("/staff", request.url));
     }
   }
-  response.headers.set("x-correlation-id", id);
+  response.headers.set(correlationHeader, id);
   return response;
 }
 

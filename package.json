@@ -18,7 +18,8 @@
     "test": "npm run --silent test:components && npm run --silent test:api && npm run --silent test:e2e",
     "test:components": "jest --runInBand",
     "test:e2e": "playwright test",
-    "test:api": "node --test --test-reporter=spec backend/api.test.js"
+    "test:api": "node --test --test-reporter=spec backend/api.test.js",
+    "evidence:logs": "playwright test e2e/health.spec.ts"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.5",

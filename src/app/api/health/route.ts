@@ -1,16 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { apiFetch } from "@/lib/api";
-import { requestLogger } from "@/lib/logger";
+import { requestContext } from "@/lib/logger";
+import { correlationHeader } from "@/lib/correlation";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const log = requestLogger(request);
+  const { id, log } = requestContext(request);
+  const start = performance.now();
   log.info("Checking event catalogue");
   let up = false;
   try {
     const response = await apiFetch("/v1/resources?limit=1", {
       cache: "no-store",
+      headers: { [correlationHeader]: id },
+      redirect: "error",
       signal: AbortSignal.timeout(3000),
     });
     up = response.ok && Array.isArray((await response.json()).data);
@@ -19,7 +24,8 @@ export async function GET(request: NextRequest) {
   }
   const status = up ? 200 : 503;
   const dependencies = { api: up ? "up" : "down" };
-  log.info({ status, dependencies }, "Health check complete");
+  const durationMs = Math.round(performance.now() - start);
+  log[up ? "info" : "warn"]({ status, dependencies, durationMs }, "Health check complete");
   return NextResponse.json(
     {
       status: up ? "ok" : "unhealthy",

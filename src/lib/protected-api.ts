@@ -2,18 +2,23 @@ import { getToken } from "next-auth/jwt";
 import { type NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { apiFetch } from "./api";
-import { requestLogger } from "./logger";
+import { requestContext } from "./logger";
+import { correlationHeader } from "./correlation";
 import type { Role } from "./types";
 
 // Routes decide the allowed role and upstream path. Never accept either from the client.
 export async function protectedApi(request: NextRequest, role: Role, path: string) {
+  const { id, log } = requestContext(request);
   const token = await getToken({ req: request });
-  if (!token?.accessToken)
+  if (!token?.accessToken) {
+    log.warn({ status: 401 }, "Missing session");
     return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
-  if (token.role !== role)
+  }
+  if (token.role !== role) {
+    log.warn({ status: 403 }, "Role denied by route handler");
     return NextResponse.json({ error: "You do not have permission." }, { status: 403 });
+  }
 
-  const log = requestLogger(request);
   const write = request.method !== "GET";
   let body;
   if (write) {
@@ -30,7 +35,11 @@ export async function protectedApi(request: NextRequest, role: Role, path: strin
     const upstream = await apiFetch(path, {
       method: request.method,
       cache: "no-store",
-      headers: { Authorization: "Bearer " + token.accessToken, "Content-Type": "application/json" },
+      headers: {
+        Authorization: "Bearer " + token.accessToken,
+        "Content-Type": "application/json",
+        [correlationHeader]: id,
+      },
       body: write ? JSON.stringify(body) : undefined,
     });
     const result = await upstream.json();
