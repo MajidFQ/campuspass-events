@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { startApi, stopApi } from "./api";
 
 let api: Server;
@@ -132,14 +132,23 @@ test("student1 signs in, books seats and rolls back a 409 conflict", async ({ pa
   expect(
     (await page.request.post("/api/bookings", { data: { event_id: 1, seats: 0 } })).status(),
   ).toBe(422);
-  expect((await page.request.get("/api/staff/reservations")).status()).toBe(403);
-  expect(
-    (
-      await page.request.patch("/api/staff/reservations/" + created.reservationId + "/status", {
-        data: { status: "confirmed" },
-      })
-    ).status(),
-  ).toBe(403);
+  // Calling the handlers directly skips the /staff page guard. Neither forbidden
+  // request should reach the Express list or status endpoint.
+  const forwarded: string[] = [];
+  function observe(req: IncomingMessage) {
+    if (req.url === "/api/reservations" || req.method === "PATCH") forwarded.push(req.url ?? "");
+  }
+  api.on("request", observe);
+  try {
+    const list = await page.request.get("/api/staff/reservations");
+    const change = await page.request.patch(`/api/staff/reservations/${created.reservationId}/status`, {
+      data: { status: "confirmed" },
+    });
+    expect([list.status(), change.status()]).toEqual([403, 403]);
+    expect(forwarded).toEqual([]);
+  } finally {
+    api.off("request", observe);
+  }
   await page.goto("/staff");
   await expect(page).toHaveURL(/\/dashboard$/);
 });
@@ -149,7 +158,7 @@ test("staff can only move a reservation forward", async ({ page }) => {
   await page.getByRole("link", { name: "Reserve seats" }).click();
   await expect(page).toHaveURL(/\/login\?callbackUrl=/);
   await login(page, "student1");
-  const create = page.waitForResponse(res => res.url().endsWith("/api/bookings"));
+  const create = page.waitForResponse((res) => res.url().endsWith("/api/bookings"));
   await page.getByRole("button", { name: "Reserve seats" }).click();
   const created = await create;
   expect(created.status()).toBe(201);
@@ -167,7 +176,7 @@ test("staff can only move a reservation forward", async ({ page }) => {
   await expect(row).toContainText("AI in Everyday Life");
   await row.getByRole("button", { name: "Confirm" }).click();
   await expect(row.getByText("confirmed", { exact: true })).toBeVisible();
-  const backwards = await page.request.patch("/api/staff/reservations/" + reservationId + "/status", {
+  const backwards = await page.request.patch(`/api/staff/reservations/${reservationId}/status`, {
     data: { status: "pending" },
   });
   expect(backwards.status()).toBe(422);
