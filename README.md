@@ -40,20 +40,22 @@ On first launch SQLite creates `backend/campus.db` and seeds nine upcoming event
 3. Request more seats than remain. The temporary row disappears and the form displays the API message **No seats left**. Use the browser test below to observe the temporary row even on a fast connection.
 4. Sign out and sign in as staff. Confirm a pending reservation, then complete it. Cancelling a pending or confirmed reservation returns its seats. Completed and cancelled reservations have no further actions.
 
-## Tests
+## Reproduce the tests
 
-```sh
-npm run typecheck
-npm run lint
-npm test
-npm run test:api
-npm run build
-npm run test:e2e
-```
+After `npm ci`, set `EXAM_PASSWORD` in `.env.local` or the shell to the password on page 1. The test servers generate their own signing secrets. Install curl and a browser if needed. Playwright uses Google Chrome when available at `/usr/bin/google-chrome`. Otherwise run `npx playwright install chromium` or set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome.
 
-Jest and React Testing Library cover the form and event card. The Node API tests exercise the real Express handlers with in-memory SQLite. Playwright starts a production frontend on port 3207 and its own API on 5207 using another in-memory database. Leave these two ports free. It uses installed Google Chrome on Linux when available. Otherwise install Chromium with `npx playwright install chromium` or set `PLAYWRIGHT_CHANNEL=chrome` for installed Chrome.
+Run **`npm test`** from the repository root. This command runs all three groups in sequence, stopping at the first failing group. It builds Next.js for production before Playwright starts. Leave ports 3207 and 5207 free and stop any development server using this project's `.next` directory.
 
-The browser tests cover account roles, middleware, denied API operations, search, pagination, the custom 404, failed loads and retry, persisted bookings, conflicts and forward-only staff changes. To observe the optimistic row, the test pauses delivery of a real HTTP response and passes it through unchanged.
+| Command | What runs |
+| --- | --- |
+| `npm run test:components` | Jest and React Testing Library exercise the real seat form and event card. |
+| `npm run test:api` | Node tests exercise the Express routes, ownership checks, seat transaction and status rules in memory. |
+| `npm run test:e2e` | Playwright builds the app and tests the UI, permissions, health and correlation IDs against a local Express API. |
+| `npm run evidence:logs` | Rebuilds, runs only the health and correlation checks, then saves the verified curl transcript to `evidence/logs.txt`. |
+
+The Playwright worker loads the midterm API with in-memory SQLite. The student signs in from the landing page, selects an event and reserves seats. The test briefly holds each outgoing POST until it sees the temporary row, then lets Express handle it. It finds the saved reservation by its returned ID, checks persistence after reload and compares the conflict message with the actual 409 response. A separate assertion checks that staff-only requests from a student never reach Express.
+
+Run `npm run typecheck`, `npm run lint` and `npm run build` for standalone code and production checks. To refresh [the test screenshot](evidence/tests.png), capture the terminal after `npm test` exits successfully, including the command and all three summaries. Ordinary test runs leave tracked evidence unchanged.
 
 ## Midterm integration
 
@@ -74,9 +76,11 @@ Browser requests use same-origin Next.js handlers. NextAuth keeps the bearer tok
 ## Runtime checks
 
 ```sh
-curl -i -H "x-correlation-id: exam-FA23-BCS-045" http://localhost:3000/api/health
+curl -H "x-correlation-id: exam-FA23-BCS-045" -i http://localhost:3000/api/health
 ```
 
-The response reports dependency availability, uptime and timestamp. Stop the API to check 503, then restart it for 200. Middleware returns the supplied correlation ID or creates one. The Next.js process writes Pino JSON to stdout. See [request logs](evidence/logs.txt), [test output](evidence/tests.png), [rendering decisions](DECISIONS.md) and [verification checklist](CHECKLIST.md).
+The health handler requests one event with caching disabled and a three-second timeout. It returns HTTP 200 for a successful catalogue response and 503 for a failed, malformed or timed-out response. The automated check closes only its own local Express listener to exercise the outage.
+
+The middleware forwards the supplied correlation ID or generates a UUID and sets the response header. The Node.js handlers use Pino child loggers and pass the ID to Express for health and reservation requests. The test verifies the header received by Express, the HTTP response and each matching JSON log line. See [the curl transcript](evidence/logs.txt), [rendering decisions](DECISIONS.md) and [verification checklist](CHECKLIST.md).
 
 For deployment, run Express on a persistent host with an HTTPS origin, the two backend secrets and a writable SQLite volume. Use one API process for the midterm catalogue cache and session store. Configure the frontend's three server variables in Vercel, using the hosted API root, the deployed site origin and a fresh NextAuth secret. Verify the deployed footer and health endpoint before submission.
