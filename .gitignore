@@ -1,0 +1,36 @@
+# Dependencies and generated files
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+.cache/
+.turbo/
+.vercel/
+playwright-report/
+test-results/
+blob-report/
+
+# Environment, credentials, runtime data
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.pid
+*.cookies
+*.har
+
+# Local tools and submission material
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.zip
+CSC337 Lab Final Term Exam.pdf
