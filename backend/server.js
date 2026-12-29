@@ -241,6 +241,7 @@ function writeError(res, error) {
   if ([400, 404, 409, 422].includes(error.status)) {
     return res.status(error.status).json({ error: error.message });
   }
+  res.req.log?.error({ type: error.constructor.name, code: error.code }, "Reservation write failed");
   return res.status(503).json({ error: "Could not save the reservation. Please try again." });
 }
 
