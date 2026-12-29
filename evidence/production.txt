@@ -1,0 +1,66 @@
+Playwright / Chrome 153.0.8010.47 https://campuspass-events-045.vercel.app 2026-12-29T08:34:16.689Z
+GET /api/health 200 {"status":"ok","uptime":247.223401526,"timestamp":"2026-12-29T08:34:17.625Z","dependencies":{"api":"up"}}
+Anonymous GET /dashboard 307 /login?callbackUrl=%2Fdashboard
+GET / 200 Vercel cache HIT
+/ footer: Majid Farooq Qureshi / FA23-BCS-045 home.png
+GET /resources 200 Vercel cache MISS
+/resources footer: Majid Farooq Qureshi / FA23-BCS-045 resources.png
+https://campuspass-events-045.vercel.app/resources?q=a&page=2 Page 2 of 2 includes Robotics Workshop
+Search robotics returned one card with detail https://campuspass-events-045.vercel.app/resources/8
+/resources/8 footer: Majid Farooq Qureshi / FA23-BCS-045 detail.png
+GET /resources/99999999 404 Vercel cache STALE
+/resources/99999999 footer: Majid Farooq Qureshi / FA23-BCS-045 404-mobile.png
+GET /login 200 Vercel cache MISS
+/login footer: Majid Farooq Qureshi / FA23-BCS-045
+student1 signed in, session role student with no exposed accessToken
+/dashboard footer: Majid Farooq Qureshi / FA23-BCS-045 dashboard.png
+Before POST release: 0 saved + one temporary row for 2 seats
+POST /api/bookings 201 {"message":"Reservation created. Waiting for staff approval.","reservationId":1}
+/dashboard footer: Majid Farooq Qureshi / FA23-BCS-045 booking.png
+Before POST release: 1 saved + one temporary row for 29 seats
+POST /api/bookings 409 {"error":"No seats left"}
+409 matched form message and restored row count 1
+/dashboard footer: Majid Farooq Qureshi / FA23-BCS-045 conflict-mobile.png
+Dashboard reload retained reservation #1
+Student GET /staff 307 /dashboard direct GET and PATCH staff handlers 403 403
+staff1 signed in, session role staff with no exposed accessToken
+/staff footer: Majid Farooq Qureshi / FA23-BCS-045 staff-mobile.png
+Staff confirmed #1, backward transition returned 422 , cancellation persisted on reload.
+GET /resources 200 Vercel cache MISS
+Catalogue restored to 30 seats after cancellation.
+
+Selected public response headers and health body
+GET https://campuspass-events-045.vercel.app/
+HTTP/2 200
+age: 130
+cache-control: public, max-age=0, must-revalidate
+date: Tue, 29 Dec 2026 08:32:32 GMT
+x-vercel-cache: HIT
+
+GET https://campuspass-events-045.vercel.app/resources
+HTTP/2 200
+age: 0
+cache-control: private, no-cache, no-store, max-age=0, must-revalidate
+date: Tue, 29 Dec 2026 08:32:35 GMT
+x-vercel-cache: MISS
+
+GET https://campuspass-events-045.vercel.app/resources/3
+HTTP/2 200
+age: 5
+cache-control: public, max-age=0, must-revalidate
+date: Tue, 29 Dec 2026 08:30:24 GMT
+x-vercel-cache: HIT
+
+GET https://campuspass-events-045.vercel.app/resources/3
+HTTP/2 200
+age: 8
+cache-control: public, max-age=0, must-revalidate
+date: Tue, 29 Dec 2026 08:30:24 GMT
+x-vercel-cache: HIT
+
+curl -i -H "x-correlation-id: exam-FA23-BCS-045" https://campuspass-events-045.vercel.app/api/health
+HTTP/2 200
+cache-control: no-store
+date: Tue, 29 Dec 2026 08:32:44 GMT
+x-correlation-id: exam-FA23-BCS-045
+{"status":"ok","uptime":153.623002941,"timestamp":"2026-12-29T08:32:44.024Z","dependencies":{"api":"up"}}

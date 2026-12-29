@@ -1,12 +1,39 @@
-# CampusPass
+# CampusPass · Campus event reservations
 
-A campus event catalogue, seat reservation dashboard and staff approval desk for COMSATS University Islamabad. Built by Majid Farooq Qureshi, FA23-BCS-045. The last digit gives variant 1 (5 mod 4).
+[Live application](https://campuspass-events-045.vercel.app) · [Health check](https://campuspass-events-045.vercel.app/api/health) · [Source](https://github.com/MajidFQ/campuspass-events) · [Marking guide](REQUIREMENTS.md) · [Rendering decisions](DECISIONS.md)
 
-![CampusPass home](evidence/home.png)
+CampusPass lets COMSATS University Islamabad students find events, reserve seats and track approval. Staff can confirm a reservation, record attendance or cancel and release the seats. The catalogue is public.
+
+**Majid Farooq Qureshi · FA23-BCS-045**
+CSC337 Advanced Web Technologies · Variant 1 (5 mod 4) · Event / Reservation
+
+![CampusPass landing page](evidence/home.png)
+
+## How it works
+
+The Next.js 15 App Router frontend uses TypeScript, React 19 and Tailwind CSS. Server Components read the public catalogue directly from the Express API. Browser mutations go through same-origin Route Handlers. The included midterm service checks ownership, role, capacity and status transitions against SQLite.
+
+- Search matches event names and descriptions. Pagination keeps the search term.
+- Students see a temporary reservation immediately. TanStack Query restores the previous list on failure. A 409 displays the server's message beside the form.
+- NextAuth Credentials calls the midterm login endpoint. The browser session exposes the user ID and role. The API token stays inside an encrypted HTTP-only cookie. Middleware, protected pages, Route Handlers and the API each enforce access at their respective boundaries.
+- Pino records request IDs, outcomes and durations for health checks. Jest, React Testing Library, Node's test runner and Playwright cover the workflows.
+
+| Route | Rendering and access |
+| --- | --- |
+| `/` | Static landing page generated at build time (SSG). |
+| `/resources` | Dynamic SSR with uncached search and pagination. |
+| `/resources/[id]` | On-demand ISR with 60-second revalidation. A successful reservation invalidates the event tag. Invalid IDs show the shared custom 404. |
+| `/login` | Server session check and client sign-in form. |
+| `/dashboard` | Student-only server page with a TanStack Query Client Component for reservation history and creation. |
+| `/staff` | Staff-only server page and interactive review list. |
+| `/api/auth/*` | NextAuth sign-in, session and sign-out. |
+| `/api/bookings`, `/api/bookings/mine` | Student POST and GET. |
+| `/api/staff/reservations`, `/api/staff/reservations/[id]/status` | Staff GET and PATCH. |
+| `/api/health` | Uncached public GET with an upstream probe. |
 
 ## Run locally
 
-Use Node.js 22.14 or later in the 22.x series and npm. The repository uses npm workspaces. One install at the root covers Next.js and the reused Express API.
+From the extracted project root, use Node.js 22.14 or later in the 22.x series and npm. If a native SQLite binary is unavailable for your platform, install Python 3 and your platform’s C++ build tools for node-gyp. The repository uses npm workspaces. One install at the root covers Next.js and the reused Express API.
 
 ```sh
 npm ci
@@ -29,9 +56,9 @@ Run the following twice to generate two different secrets.
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-In one terminal run `npm run api`. In a second run `npm run dev` and open [localhost:3000](http://localhost:3000). For a production run use `npm run build` followed by `npm start` in the second terminal. Keep the API running.
+In one terminal run `npm run api`. In a second run `npm run dev` and open [localhost:3000](http://localhost:3000). For a production run use `npm run build` followed by `npm start` in the second terminal. Keep the API running. If port 3000 is busy, change the port in `NEXTAUTH_URL` and start Next.js on the same port, for example with `npm start -- -p 3108`.
 
-On first launch SQLite creates `backend/campus.db` and seeds nine upcoming events. Set `DATABASE_PATH` to use a different database. Existing accounts keep their password hashes on restart. Use the usernames `student1` and `staff1` with the exam password. No password or signing secret is included in the repository.
+On first launch SQLite creates `backend/campus.db` and seeds nine upcoming events. Set `DATABASE_PATH` to use a different database. Existing accounts keep their password hashes on restart. For an independent local demonstration without the exam sheet, choose your own private value for `EXAM_PASSWORD` before the first launch. To reproduce the exam use the usernames `student1` and `staff1` with the exam password. No password or signing secret is included in the repository.
 
 ## Verify the workflows
 
@@ -42,7 +69,7 @@ On first launch SQLite creates `backend/campus.db` and seeds nine upcoming event
 
 ## Reproduce the tests
 
-After `npm ci`, set `EXAM_PASSWORD` in `.env.local` or the shell to the password on page 1. The test servers generate their own signing secrets. Install curl and a browser if needed. Playwright uses Google Chrome when available at `/usr/bin/google-chrome`. Otherwise run `npx playwright install chromium` or set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome.
+After `npm ci`, set `EXAM_PASSWORD` in `.env.local` or the shell to the password on page 1. The test servers generate their own signing secrets. Install curl and a browser if needed. Playwright uses Google Chrome when available at `/usr/bin/google-chrome`. Otherwise run `npx playwright install chromium` (on a minimal Linux installation use `npx playwright install --with-deps chromium`) or set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome.
 
 Run **`npm test`** from the repository root. This command runs all three groups in sequence, stopping at the first failing group. It builds Next.js for production before Playwright starts. Leave ports 3207 and 5207 free and stop any development server using this project's `.next` directory.
 
@@ -83,4 +110,20 @@ The health handler requests one event with caching disabled and a three-second t
 
 The middleware forwards the supplied correlation ID or generates a UUID and sets the response header. The Node.js handlers use Pino child loggers and pass the ID to Express for health and reservation requests. The test verifies the header received by Express, the HTTP response and each matching JSON log line. See [the curl transcript](evidence/logs.txt), [rendering decisions](DECISIONS.md) and [verification checklist](CHECKLIST.md).
 
-For deployment, run Express on a persistent host with an HTTPS origin, the two backend secrets and a writable SQLite volume. Use one API process for the midterm catalogue cache and session store. Configure the frontend's three server variables in Vercel, using the hosted API root, the deployed site origin and a fresh NextAuth secret. Verify the deployed footer and health endpoint before submission.
+## Reproduce the Vercel deployment
+
+Use two Vercel projects with Node.js 22.x. From an authenticated Vercel CLI, link the Express project with `vercel link --cwd backend` and the Next.js project with `vercel link` at the repository root. Configure **Production** variables in each project's settings before deploying. Keep all secrets out of source control.
+
+1. **Express** · Set `SESSION_SECRET` and `EXAM_PASSWORD`. Attach a **private** Vercel Blob store to this project in Production, which provides `BLOB_READ_WRITE_TOKEN`. Deploy with `vercel deploy --prod --cwd backend`. Verify the public catalogue at the resulting origin plus `/api/v1/resources?limit=1`.
+2. **Next.js** · Set `API_BASE_URL` to the deployed Express HTTPS origin followed by `/api`. Set `NEXTAUTH_URL` to the frontend's production HTTPS origin and generate a distinct `NEXTAUTH_SECRET`. Run `vercel deploy --prod` at the root. Redeploy after changing settings.
+3. Open the public frontend without a Vercel session. Check the footer, run the student and staff workflows and verify HTTP 200 with `dependencies.api` equal to `up` at [the live health endpoint](https://campuspass-events-045.vercel.app/api/health).
+
+On Vercel, [the storage adapter](backend/storage.js) opens a fresh SQLite snapshot from private storage for each request. It saves writes with a conditional ETag and retries a transaction if another writer changed the snapshot. This keeps the original SQL and persists reservations across function instances. The [Blob SDK](https://vercel.com/docs/vercel-blob/using-blob-sdk) transfers the whole database, so this design suits a small teaching catalogue. The hosted API exposes the versioned routes and existing staff list. The original cookie-based administration and event stream remain local. Local development and all automated tests require no Vercel account or Blob credentials.
+
+## Production walkthrough
+
+![Event search with pagination](evidence/resources.png)
+
+![Saved reservation with updated availability](evidence/booking.png)
+
+See the [event detail](evidence/detail.png), [student dashboard](evidence/dashboard.png), [conflict and rollback](evidence/conflict-mobile.png), [staff review](evidence/staff-mobile.png), [custom 404](evidence/404-mobile.png), [health response](evidence/health.png) and [browser verification record](evidence/production.txt).

@@ -2,7 +2,7 @@
 
 Majid Farooq Qureshi (FA23-BCS-045) • 5 mod 4 = 1 • Events and reservations
 
-This checklist tracks observable results against the three exam pages. The current phase covers Q3, the health and logging requirements of Q4, and regression checks for Q1 and Q2.
+This checklist tracks observable results against the three exam pages. See [the rubric map](REQUIREMENTS.md) for individual weights, source files, commands and supporting evidence.
 
 ## Q1 · Architecture and rendering (7 marks)
 
@@ -12,7 +12,7 @@ This checklist tracks observable results against the three exam pages. The curre
 - [x] Event detail with timed regeneration, unknown IDs render a custom 404.
 - [x] Student dashboard with an interactive Client Component.
 - [x] Shared navigation and identity footer, including login, staff and errors.
-- [x] One row per page in DECISIONS.md. Verify production rendering and caching.
+- [x] One row per page in DECISIONS.md. Production rendering and caching checked.
 
 ## Q2 · Data and authentication (8 marks)
 
@@ -21,7 +21,7 @@ This checklist tracks observable results against the three exam pages. The curre
 - [x] 1 · Exact API 409 message next to the form. Handle validation errors including 422.
 - [x] 1 · NextAuth Credentials calls the API. Keep the token private and expose the role in the session.
 - [x] 1 · Middleware redirects anonymous dashboard visitors and restricts staff access.
-- [x] 1 · Independent server role checks for staff data and status updates. Verify both accounts, student ownership and forward-only transitions.
+- [x] 1 · Independent server role checks for staff data and status updates. Both roles, student ownership and forward-only transitions checked.
 
 ## Q3 · Testing (5 marks)
 
@@ -33,7 +33,7 @@ This checklist tracks observable results against the three exam pages. The curre
 
 - [x] 1.5 · [Controlled health check](e2e/health.spec.ts) verifies status, uptime, timestamp and dependency state for both HTTP 200 and 503. The API request has a three-second timeout.
 - [x] 2.5 · [Curl transcript and Pino logs](evidence/logs.txt) show `exam-FA23-BCS-045` in the response header and two log lines. Two requests without the header received distinct UUIDs. The test also matched both successful requests to the headers observed by Express.
-- [ ] 2 · Deploy to Vercel with API base URL in settings. Verify the public footer and live health response.
+- [x] 2 · [Deployed on Vercel](https://campuspass-events-045.vercel.app) with API_BASE_URL in production settings. [Public health](https://campuspass-events-045.vercel.app/api/health) returned HTTP 200 and the API was up.
 
 ## Verification record
 
@@ -49,11 +49,13 @@ This checklist tracks observable results against the three exam pages. The curre
 | Layout | Checked the home, listing, detail, custom 404, login, dashboard and staff views in Chrome at 1440 and 390 pixels. [Home](evidence/home.png), [dashboard](evidence/dashboard.png), [staff](evidence/staff-mobile.png), [404](evidence/404-mobile.png). |
 | Local operations | The same running Next.js server reported 200 with the Express listener running and 503 after the test closed that listener. Each request produced two Pino entries, one at the start and one with status, dependency state and elapsed milliseconds. |
 
-## Baseline and submission
+## Midterm baseline
 
 The matching AWTLabMid+045 service is Express with better-sqlite3. On a fresh database the original login, catalogue, create (201), mine, 409 "No seats left", staff list, student denial (403), approval, backward-transition rejection and seat release were exercised. The original API requires email and a session cookie, lacks /api/v1 (404), public search, pagination and detail, and returns 400 for invalid seats. Its sample dates have passed. The versioned API shares the original booking transaction and status logic. The README describes setup and compatibility.
 
-- [x] [GitHub repository](https://github.com/MajidFQ/campuspass-events) created and pushed. Visibility is private.
-- [ ] Arrange grader access if submitting a link to a private repository.
-- [ ] Host the API with durable SQLite storage and an HTTPS origin accessible to Vercel. A developer's localhost cannot serve a deployed frontend.
-- [ ] Submit the live URL, repository link and genuine screenshots at the deadline.
+## Deployment and submission
+
+- [x] [GitHub repository](https://github.com/MajidFQ/campuspass-events) with locked dependencies, source, tests, environment template and evidence.
+- [x] Express API on Vercel with private SQLite snapshots. Local tests use isolated, in-memory SQLite.
+- [x] [Production checks](evidence/production.txt) cover the footer on all seven UI views, role checks, booking, conflict, rollback, persistence and the live dependency.
+- [ ] Deliver the repository URL, live URL and ZIP with screenshots to the examiner. A private repository requires an invitation for direct GitHub access. The ZIP can be assessed independently.
