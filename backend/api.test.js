@@ -75,7 +75,7 @@ test("real auth, atomic seat allocation, ownership and forward-only staff change
   assert.equal(rows[0].id, reservationId);
 
   // Add a second student only to this disposable database.
-  const db = require("./db");
+  const db = require("./storage").local;
   db.prepare(
     `INSERT INTO users(name,email,password_hash,role)
     SELECT 'Student Two','student2@cui.edu',password_hash,role FROM users WHERE email='student1@cui.edu'`,

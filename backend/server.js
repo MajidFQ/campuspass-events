@@ -1,12 +1,13 @@
 const express = require("express"),
   session = require("express-session"),
-  db = require("./db");
+  { local: db, hosted, connect, write } = require("./storage");
 const { authenticate, issueToken, roles, secret } = require("./auth");
 const app = express(),
   PORT = process.env.PORT || 5000;
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(
+app.use(connect);
+if (!hosted) app.use(
   session({
     secret,
     resave: false,
@@ -19,7 +20,8 @@ let cache = { data: null, until: 0 };
 const clearCache = () => {
   cache = { data: null, until: 0 };
 };
-function catalog() {
+function catalog(database) {
+  if (hosted) return database.prepare("SELECT * FROM events ORDER BY event_date").all();
   if (!cache.data || Date.now() > cache.until) {
     cache.data = db.prepare("SELECT * FROM events ORDER BY event_date").all();
     cache.until = Date.now() + 20000;
@@ -38,7 +40,7 @@ function login(req, res, next) {
 }
 
 app.post("/api/auth/login", (req, res) => {
-  const user = authenticate(req.body.email, req.body.password);
+  const user = authenticate(req.db, req.body.email, req.body.password);
   if (!user) return res.status(401).json({ error: "Invalid email or password." });
   req.session.user = user;
   res.json({ user });
@@ -59,7 +61,7 @@ app.get("/api/v1/resources", (req, res) => {
     return res.status(422).json({ error: "Enter a positive page and a limit from 1 to 100." });
   }
   const q = (req.query.q || "").trim().toLowerCase();
-  const matches = catalog().filter(
+  const matches = catalog(req.db).filter(
     (e) => e.title.toLowerCase().includes(q) || e.description.toLowerCase().includes(q),
   );
   const total = matches.length;
@@ -69,7 +71,7 @@ app.get("/api/v1/resources", (req, res) => {
   });
 });
 app.get("/api/v1/resources/:id", (req, res) => {
-  const event = catalog().find((e) => String(e.id) === req.params.id);
+  const event = catalog(req.db).find((e) => String(e.id) === req.params.id);
   if (!event) return res.status(404).json({ error: "Event not found." });
   res.json(event);
 });
@@ -79,7 +81,7 @@ app.post("/api/auth/logout", login, (req, res) =>
   req.session.destroy(() => res.json({ message: "Logged out." })),
 );
 
-app.get("/api/events", login, (req, res) => res.json(catalog()));
+app.get("/api/events", login, (req, res) => res.json(catalog(req.db)));
 app.post("/api/events", roles("staff", "admin"), (req, res) => {
   const { title, description = "", event_date } = req.body,
     seats = Number(req.body.total_seats);
@@ -138,7 +140,7 @@ app.delete("/api/events/:id", roles("staff", "admin"), (req, res) => {
 });
 
 // Booking transaction ensures the seat count cannot be oversold.
-app.post(["/api/reservations", "/api/v1/bookings"], roles("student"), (req, res) => {
+app.post(["/api/reservations", "/api/v1/bookings"], roles("student"), async (req, res) => {
   const eventId = Number(req.body.event_id),
     seats = Number(req.body.seats);
   const versioned = req.path.startsWith("/api/v1/");
@@ -151,7 +153,7 @@ app.post(["/api/reservations", "/api/v1/bookings"], roles("student"), (req, res)
   )
     return res.status(versioned ? 422 : 400).json({ error: "Invalid event or seat count." });
   try {
-    const result = db.transaction(() => {
+    const result = await write(req, (db) => {
       const e = db.prepare("SELECT * FROM events WHERE id=?").get(eventId);
       if (!e) {
         const x = new Error("Event not found.");
@@ -173,7 +175,7 @@ app.post(["/api/reservations", "/api/v1/bookings"], roles("student"), (req, res)
         )
         .run(req.user.id, eventId, seats, new Date().toISOString());
       return { id: r.lastInsertRowid, available: e.available_seats - seats };
-    })();
+    });
     clearCache();
     publish("seats:changed", { eventId, availableSeats: result.available });
     publish("reservation:updated", { reservationId: result.id, status: "pending" }, req.user.id);
@@ -182,12 +184,12 @@ app.post(["/api/reservations", "/api/v1/bookings"], roles("student"), (req, res)
       reservationId: result.id,
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message || "Booking failed." });
+    return writeError(res, e);
   }
 });
 app.get(["/api/reservations/mine", "/api/v1/bookings/mine"], roles("student"), (req, res) =>
   res.json(
-    db
+    req.db
       .prepare(
         "SELECT r.*,e.title event_title,e.event_date FROM reservations r JOIN events e ON e.id=r.event_id WHERE r.user_id=? ORDER BY r.created_at DESC",
       )
@@ -197,11 +199,11 @@ app.get(["/api/reservations/mine", "/api/v1/bookings/mine"], roles("student"), (
 app.get("/api/reservations", roles("staff", "admin"), (req, res) => {
   const id = req.query.event_id ? Number(req.query.event_id) : null;
   const sql = `SELECT r.*,u.name student_name,u.email,e.title event_title,e.event_date FROM reservations r JOIN users u ON u.id=r.user_id JOIN events e ON e.id=r.event_id ${id ? "WHERE r.event_id=?" : ""} ORDER BY r.created_at DESC`;
-  res.json(id ? db.prepare(sql).all(id) : db.prepare(sql).all());
+  res.json(id ? req.db.prepare(sql).all(id) : req.db.prepare(sql).all());
 });
 app.get("/api/events/:id/reservations", roles("staff", "admin"), (req, res) =>
   res.json(
-    db
+    req.db
       .prepare(
         "SELECT r.*,u.name student_name,u.email,e.title event_title FROM reservations r JOIN users u ON u.id=r.user_id JOIN events e ON e.id=r.event_id WHERE r.event_id=? ORDER BY r.created_at DESC",
       )
@@ -235,35 +237,47 @@ app.post("/api/reservations/:id/cancel", roles("student", "staff", "admin"), (re
 );
 app.patch("/api/reservations/:id/status", roles("staff", "admin"), updateStatus);
 app.patch("/api/v1/bookings/:id/status", roles("staff"), updateStatus);
-function updateStatus(req, res) {
-  const id = +req.params.id,
-    status = req.body.status,
-    r = db.prepare("SELECT * FROM reservations WHERE id=?").get(id);
-  if (!r) return res.status(404).json({ error: "Reservation not found." });
+function writeError(res, error) {
+  if ([400, 404, 409, 422].includes(error.status)) {
+    return res.status(error.status).json({ error: error.message });
+  }
+  return res.status(503).json({ error: "Could not save the reservation. Please try again." });
+}
+
+async function updateStatus(req, res) {
+  const id = +req.params.id;
+  const { status } = req.body;
   const allowed = {
     pending: ["confirmed", "cancelled"],
     confirmed: ["completed", "cancelled"],
     completed: [],
     cancelled: [],
   };
-  if (!allowed[r.status].includes(status))
-    return res
-      .status(req.path.startsWith("/api/v1/") ? 422 : 400)
-      .json({ error: "That status transition is not allowed." });
-  db.transaction(() => {
-    if (status === "cancelled")
-      db.prepare("UPDATE events SET available_seats=available_seats+? WHERE id=?").run(
-        r.seats,
-        r.event_id,
-      );
-    db.prepare("UPDATE reservations SET status=? WHERE id=?").run(status, id);
-  })();
-  if (status === "cancelled") {
-    clearCache();
-    publish("seats:changed", { eventId: r.event_id });
+  try {
+    const r = await write(req, (db) => {
+      const row = db.prepare("SELECT * FROM reservations WHERE id=?").get(id);
+      if (!row) throw Object.assign(new Error("Reservation not found."), { status: 404 });
+      if (!allowed[row.status].includes(status)) {
+        throw Object.assign(new Error("That status transition is not allowed."), {
+          status: req.path.startsWith("/api/v1/") ? 422 : 400,
+        });
+      }
+      if (status === "cancelled") {
+        db.prepare("UPDATE events SET available_seats=available_seats+? WHERE id=?")
+          .run(row.seats, row.event_id);
+      }
+      db.prepare("UPDATE reservations SET status=? WHERE id=?").run(status, id);
+      return row;
+    });
+    if (status === "cancelled") {
+      clearCache();
+      publish("seats:changed", { eventId: r.event_id });
+    }
+    publish("reservation:updated", { reservationId: id, status }, r.user_id);
+    res.json({ message: `Reservation marked ${status}.` });
+  } catch (error) {
+    writeError(res, error);
   }
-  publish("reservation:updated", { reservationId: id, status }, r.user_id);
-  res.json({ message: `Reservation marked ${status}.` });
 }
 
 app.get("/api/stream", login, (req, res) => {
@@ -282,6 +296,6 @@ app.get("/api/stream", login, (req, res) => {
     clients.delete(c);
   });
 });
-if (require.main === module)
+if (!hosted && require.main === module)
   app.listen(PORT, () => console.log("Campus events API listening on port " + PORT));
 module.exports = app;

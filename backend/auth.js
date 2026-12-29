@@ -1,11 +1,10 @@
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
-const db = require("./db");
 
 const secret = process.env.SESSION_SECRET;
 if (!secret) throw new Error("Set SESSION_SECRET before starting the API.");
 
-function authenticate(email, password) {
+function authenticate(db, email, password) {
   if (typeof email !== "string" || typeof password !== "string") return null;
   const row = db.prepare("SELECT * FROM users WHERE email=?").get(email.trim().toLowerCase());
   if (!row || !bcrypt.compareSync(password, row.password_hash)) return null;
@@ -15,7 +14,7 @@ function authenticate(email, password) {
 
 function issueToken(req, res) {
   const { username, password } = req.body;
-  const user = typeof username === "string" && authenticate(username.trim() + "@cui.edu", password);
+  const user = typeof username === "string" && authenticate(req.db, username.trim() + "@cui.edu", password);
   if (!user || !["staff", "student"].includes(user.role)) {
     return res.status(401).json({ error: "Invalid username or password." });
   }
@@ -43,9 +42,9 @@ function roles(...allowed) {
       } catch {
         return res.status(401).json({ error: "Please sign in again." });
       }
-      req.user = db.prepare("SELECT id, name, email, role FROM users WHERE id=?").get(payload.sub);
+      req.user = req.db.prepare("SELECT id, name, email, role FROM users WHERE id=?").get(payload.sub);
     } else {
-      req.user = req.session.user;
+      req.user = req.session?.user;
     }
     if (!req.user) return res.status(401).json({ error: "Please log in." });
     if (!allowed.includes(req.user.role))
